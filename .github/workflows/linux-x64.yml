@@ -1,0 +1,87 @@
+name: VIctory xmem Linux x64
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git curl unzip xz-utils python3-venv pkg-config ninja-build glslang-tools clang lld llvm mingw-w64 mingw-w64-tools flex bison wine wine64 libdrm-dev libxcb1-dev libxcb-randr0-dev libx11-xcb-dev libxcb-dri3-dev libxcb-present-dev libxcb-shm0-dev libxcb-sync-dev libxshmfence-dev libxcb-xfixes0-dev libxrandr-dev libwayland-dev wayland-protocols libexpat1-dev libzstd-dev zlib1g-dev libelf-dev
+          rustup target add x86_64-pc-windows-msvc
+      - name: Build newer graphics dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/meson"
+          "$RUNNER_TEMP/meson/bin/pip" install meson ninja
+          export PATH="$RUNNER_TEMP/meson/bin:$PATH"
+          prefix="$RUNNER_TEMP/graphics"
+          git clone --depth 1 --branch libdrm-2.4.133 https://gitlab.freedesktop.org/mesa/drm.git "$RUNNER_TEMP/drm"
+          meson setup "$RUNNER_TEMP/drm/build" "$RUNNER_TEMP/drm" --prefix="$prefix" --libdir=lib -Dbuildtype=release
+          meson install -C "$RUNNER_TEMP/drm/build"
+          git clone --depth 1 --branch 1.49 https://gitlab.freedesktop.org/wayland/wayland-protocols.git "$RUNNER_TEMP/protocols"
+          meson setup "$RUNNER_TEMP/protocols/build" "$RUNNER_TEMP/protocols" --prefix="$prefix" --libdir=lib -Dtests=false
+          meson install -C "$RUNNER_TEMP/protocols/build"
+          echo "PKG_CONFIG_PATH=$prefix/lib/pkgconfig:$prefix/share/pkgconfig" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$prefix/lib" >> "$GITHUB_ENV"
+      - name: Build patched dependencies and executable
+        env:
+          USE_SYSTEM_WINE: '1'
+          JOBS: '2'
+          BUILD_TIMEOUT: '7200'
+        run: |
+          # CI does not need a graphical Wine prefix or a user systemd scope.
+          mkdir -p "$RUNNER_TEMP/ci-bin"
+          cat > "$RUNNER_TEMP/ci-bin/systemd-run" <<'EOF'
+          #!/bin/bash
+          while [[ "$1" != -- ]]; do
+            [[ $# -gt 0 ]] || exit 2
+            shift
+          done
+          shift
+          exec "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/ci-bin/systemd-run"
+          export PATH="$RUNNER_TEMP/ci-bin:$PATH"
+          bash setup.sh sdk mesa vkd3d victory
+      - name: Package open-source build outputs
+        run: |
+          mkdir -p package
+          git archive HEAD | tar -x -C package
+          mkdir -p package/target/x86_64-pc-windows-msvc/release package/deps/vkd3d/build/libs/{d3d12,d3d12core}
+          cp target/x86_64-pc-windows-msvc/release/victory.exe package/target/x86_64-pc-windows-msvc/release/
+          cp -a deps/mesa-inst package/deps/
+          cp deps/vkd3d/build/libs/d3d12/d3d12.dll package/deps/vkd3d/build/libs/d3d12/
+          cp deps/vkd3d/build/libs/d3d12core/d3d12core.dll package/deps/vkd3d/build/libs/d3d12core/
+          mkdir -p package/deps/runtime-lib
+          cp -a "$RUNNER_TEMP/graphics/lib"/libdrm*.so* package/deps/runtime-lib/
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          for p in Path('package/deps/mesa-inst/share/vulkan/icd.d').glob('*.json'):
+              data=json.loads(p.read_text())
+              name=Path(data['ICD']['library_path']).name
+              libs=list(Path('package/deps/mesa-inst').rglob(name))
+              if not libs: raise RuntimeError(name)
+              import os
+              data['ICD']['library_path']=os.path.relpath(libs[0],p.parent)
+              p.write_text(json.dumps(data,indent=2))
+          PY
+          tar -czf VIctory-xmem-linux-x64.tar.gz -C package .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VIctory-xmem-linux-x64
+          path: VIctory-xmem-linux-x64.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-logs
+          path: deps/*.log
