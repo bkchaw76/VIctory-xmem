@@ -16,7 +16,14 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git curl unzip xz-utils python3-venv pkg-config ninja-build glslang-tools clang lld llvm mingw-w64 mingw-w64-tools flex bison wine wine64 libdrm-dev libxcb1-dev libxcb-randr0-dev libx11-xcb-dev libxcb-dri3-dev libxcb-present-dev libxcb-shm0-dev libxcb-sync-dev libxshmfence-dev libxcb-xfixes0-dev libxrandr-dev libwayland-dev wayland-protocols libexpat1-dev libzstd-dev zlib1g-dev libelf-dev
+          sudo apt-get install -y build-essential git curl unzip xz-utils python3-venv pkg-config ninja-build glslang-tools clang lld llvm mingw-w64 mingw-w64-tools flex bison wine wine64 wine64-tools libdrm-dev libxcb1-dev libxcb-randr0-dev libx11-xcb-dev libxcb-dri3-dev libxcb-present-dev libxcb-shm0-dev libxcb-sync-dev libxshmfence-dev libxcb-xfixes0-dev libxrandr-dev libwayland-dev wayland-protocols libexpat1-dev libzstd-dev zlib1g-dev libelf-dev
+          if ! command -v widl >/dev/null; then
+            widl_path="$(command -v widl-stable || command -v x86_64-w64-mingw32-widl || true)"
+            if [ -z "$widl_path" ]; then widl_path="$(find /usr/lib/wine -name widl -type f -print -quit)"; fi
+            test -n "$widl_path"
+            sudo ln -sf "$widl_path" /usr/local/bin/widl
+          fi
+          command -v widl
           rustup target add x86_64-pc-windows-msvc
       - name: Build newer graphics dependencies
         run: |
