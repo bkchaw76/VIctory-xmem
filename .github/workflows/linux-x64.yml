@@ -28,7 +28,7 @@ jobs:
           meson setup "$RUNNER_TEMP/drm/build" "$RUNNER_TEMP/drm" --prefix="$prefix" --libdir=lib -Dbuildtype=release
           meson install -C "$RUNNER_TEMP/drm/build"
           git clone --depth 1 --branch 1.49 https://gitlab.freedesktop.org/wayland/wayland-protocols.git "$RUNNER_TEMP/protocols"
-          meson setup "$RUNNER_TEMP/protocols/build" "$RUNNER_TEMP/protocols" --prefix="$prefix" --libdir=lib -Dtests=false
+          meson setup "$RUNNER_TEMP/protocols/build" "$RUNNER_TEMP/protocols" --prefix="$prefix" --libdir=lib -Dtests=false -Dheaders=false
           meson install -C "$RUNNER_TEMP/protocols/build"
           echo "PKG_CONFIG_PATH=$prefix/lib/pkgconfig:$prefix/share/pkgconfig" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=$prefix/lib" >> "$GITHUB_ENV"
