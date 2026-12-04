@@ -78,7 +78,23 @@ source_of() {
 }
 
 step_tools() {
-  local missing=() pc=() need_mesa_deps=0 step rustup_init=0
+  local missing=() pc=() need_mesa_deps=0 step rustup_init=0 runtime_only=1 t
+  for step in "$@"; do
+    case "$step" in dlls|prefix|fsr4) ;; *) runtime_only=0;; esac
+  done
+  if (( runtime_only )); then
+    for t in curl unzip tar xz sha256sum install; do
+      command -v "$t" >/dev/null || missing+=("$t")
+    done
+    for step in "$@"; do
+      if [ "$step" = prefix ]; then
+        command -v "$WINE_BIN" >/dev/null || missing+=("$WINE_BIN")
+        command -v "$WINESERVER_BIN" >/dev/null || missing+=("$WINESERVER_BIN")
+      fi
+    done
+    if (( ${#missing[@]} )); then echo "install first: ${missing[*]}"; exit 1; fi
+    return
+  fi
   if ! command -v rustup >/dev/null; then
     if command -v rustup-init >/dev/null; then
       rustup_init=1
@@ -172,8 +188,14 @@ step_vkd3d() {
 }
 
 install_vkd3d() {
-  x86_64-w64-mingw32-strip -o "$sys/d3d12.dll" "$deps/vkd3d/build/libs/d3d12/d3d12.dll"
-  x86_64-w64-mingw32-strip -o "$sys/d3d12core.dll" "$deps/vkd3d/build/libs/d3d12core/d3d12core.dll"
+  local dll
+  for dll in d3d12 d3d12core; do
+    if command -v x86_64-w64-mingw32-strip >/dev/null; then
+      x86_64-w64-mingw32-strip -o "$sys/$dll.dll" "$deps/vkd3d/build/libs/$dll/$dll.dll"
+    else
+      install -m 644 "$deps/vkd3d/build/libs/$dll/$dll.dll" "$sys/$dll.dll"
+    fi
+  done
 }
 
 step_wine() {
