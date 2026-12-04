@@ -28,8 +28,12 @@ jobs:
           meson setup "$RUNNER_TEMP/drm/build" "$RUNNER_TEMP/drm" --prefix="$prefix" --libdir=lib -Dbuildtype=release
           meson install -C "$RUNNER_TEMP/drm/build"
           git clone --depth 1 --branch 1.49 https://gitlab.freedesktop.org/wayland/wayland-protocols.git "$RUNNER_TEMP/protocols"
-          meson setup "$RUNNER_TEMP/protocols/build" "$RUNNER_TEMP/protocols" --prefix="$prefix" --libdir=lib -Dtests=false -Dheaders=false
-          meson install -C "$RUNNER_TEMP/protocols/build"
+          # Mesa needs the protocol XML and pkg-config metadata, not generated enum headers.
+          mkdir -p "$prefix/share/wayland-protocols" "$prefix/share/pkgconfig"
+          cp -a "$RUNNER_TEMP/protocols"/{stable,staging,unstable} "$prefix/share/wayland-protocols/"
+          printf 'prefix=%s\ndatarootdir=\${prefix}/share\npkgdatadir=\${datarootdir}/wayland-protocols\n\nName: Wayland Protocols\nDescription: Wayland protocol XML files\nVersion: 1.49\n' "$prefix" > "$prefix/share/pkgconfig/wayland-protocols.pc"
+          export PKG_CONFIG_PATH="$prefix/lib/pkgconfig:$prefix/share/pkgconfig"
+          pkg-config --atleast-version=1.49 wayland-protocols
           echo "PKG_CONFIG_PATH=$prefix/lib/pkgconfig:$prefix/share/pkgconfig" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=$prefix/lib" >> "$GITHUB_ENV"
       - name: Build patched dependencies and executable
